@@ -61,6 +61,7 @@ COPY --from=build /var/www/html/composer.json /var/www/html/importmap.php /var/w
 # www-data (cache, journaux, uploads et miniatures ; volumes nommés en prod, un volume neuf hérite de ce propriétaire).
 RUN chown root:root /var/www/html \
     && chmod 755 /var/www/html \
+    && mkdir -p var/log \
     && chown -R www-data:www-data var \
     && chown www-data:www-data public/uploads public/uploads/products public/uploads/orders public/media
 USER www-data

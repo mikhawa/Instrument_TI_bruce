@@ -66,6 +66,9 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
       interval: 15s
+      # Traefik n'envoie rien à un conteneur pas encore « healthy » : sonde rapprochée au démarrage (404 plus courte)
+      start_period: 30s
+      start_interval: 2s
       timeout: 5s
       retries: 5
     restart: unless-stopped

@@ -190,9 +190,9 @@ final class StripePhpApi implements StripeApi
      * ou null s'il faut en créer un.
      *
      * @param list<array{id: string, status: RefundStatus, amount: int}> $refunds
-     * @param bool $requireCoverage exiger que les remboursements non échoués couvrent le montant encaissé (lu chez
-     *                              Stripe) ; sans elle (Stripe a répondu « déjà remboursé »), la couverture est tenue
-     *                              pour acquise : succès seulement si aucun remboursement n'est encore en cours
+     * @param bool                                                       $requireCoverage exiger que les remboursements non échoués couvrent le montant encaissé (lu chez
+     *                                                                                    Stripe) ; sans elle (Stripe a répondu « déjà remboursé »), la couverture est tenue
+     *                                                                                    pour acquise : succès seulement si aucun remboursement n'est encore en cours
      *
      * @throws ApiErrorException
      */

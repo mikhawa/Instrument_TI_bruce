@@ -168,7 +168,7 @@ jobs:
           docker run --rm instruments-ti-php:ci sh -c '
             ! command -v git && ! command -v composer && ! command -v unzip &&
             ! touch /var/www/html/src/x 2>/dev/null &&
-            touch /var/www/html/var/x /var/www/html/public/uploads/x /var/www/html/public/media/x'
+            touch /var/www/html/var/x /var/www/html/var/log/x /var/www/html/public/uploads/x /var/www/html/public/media/x'
 
       - name: Contrôle du Compose de production
         env:
