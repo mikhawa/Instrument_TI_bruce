@@ -1,6 +1,8 @@
 twig:
     file_name_pattern: '*.twig'
     globals:
+        # Suivi Matomo (templates/_partials/matomo.html.twig) ; vide = aucun suivi.
+        matomo_site_id: '%env(MATOMO_SITE_ID)%'
         # Service : `payment_available.isAvailable` (Stripe actif, ou passerelle factice activée), ADR 0010.
         payment_available: '@App\Service\Payment\PaymentAvailability'
 
