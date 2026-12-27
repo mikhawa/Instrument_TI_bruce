@@ -13,6 +13,8 @@ phpstan.dist.neon
 .env.local.php
 .env.*.local
 .env.prod.example
+# Dokploy écrit ses variables (secrets) dans dokploy/.env
+dokploy
 # Dépendances, caches et fichiers générés : reconstruits dans l'image
 vendor
 var

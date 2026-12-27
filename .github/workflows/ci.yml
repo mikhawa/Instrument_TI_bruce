@@ -154,6 +154,11 @@ jobs:
       - name: Contrôle de la configuration nginx
         run: docker run --rm --add-host php:127.0.0.1 instruments-ti-nginx:ci nginx -t
 
+      - name: Variante nginx pour Dokploy (construction et configuration)
+        run: |
+          docker build -f docker/Dockerfile.prod --target nginx-dokploy -t instruments-ti-nginx-dokploy:ci .
+          docker run --rm --add-host bruce-php:127.0.0.1 instruments-ti-nginx-dokploy:ci nginx -t
+
       - name: Contrôle de la configuration PHP (aucun réglage de dev)
         run: |
           docker run --rm instruments-ti-php:ci php -r 'exit(ini_get("display_errors") || ini_get("expose_php") ? 1 : 0);'
@@ -185,3 +190,10 @@ jobs:
           MARIADB_ROOT_PASSWORD: ci
           DEMO_PASSWORD: mot-de-passe-factice-ci
         run: docker compose -f compose.prod.yaml -f compose.demo.yaml config --quiet
+
+      - name: Contrôle du Compose Dokploy
+        env:
+          APP_SECRET: ci
+          MARIADB_PASSWORD: ci
+          MARIADB_ROOT_PASSWORD: ci
+        run: docker compose -f dokploy/compose.yaml --profile demo config --quiet
