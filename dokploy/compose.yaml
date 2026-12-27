@@ -32,6 +32,8 @@ x-php-env: &php-env
   STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_FAUX_non_configure}
   APP_STRIPE_INSTANCE: ${APP_STRIPE_INSTANCE:-bruce-cf2m-preprod}
   ORDER_PAYMENT_TTL: ${ORDER_PAYMENT_TTL:-PT24H}
+  # Suivi d'audience matomo.cf2m.tech
+  MATOMO_SITE_ID: "8"
 
 x-php-build: &php-build
   context: ..

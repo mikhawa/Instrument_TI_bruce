@@ -1,0 +1,40 @@
+{# Suivi d'audience Matomo, sur toutes les pages. Inactif si MATOMO_SITE_ID est vide (dev, tests).
+   admin (booléen, facultatif) : dans le back-office, ni les paramètres d'URL (recherches) ni le titre (nom et email d'un
+   client) ne sont envoyés. #}
+{% if matomo_site_id %}
+<!-- Matomo -->
+<script>
+  var _paq = window._paq = window._paq || [];
+  /* tracker methods like "setCustomDimension" should be called before "trackPageView" */
+{% if admin|default(false) %}
+  _paq.push(['setCustomUrl', location.origin + location.pathname]);
+  _paq.push(['setReferrerUrl', '']);
+  _paq.push(['setDocumentTitle', 'Administration']);
+{% endif %}
+  _paq.push(['trackPageView']);
+  _paq.push(['enableLinkTracking']);
+  (function() {
+    var u="https://matomo.cf2m.tech/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']);
+    _paq.push(['setSiteId', '{{ matomo_site_id|e('js') }}']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s);
+  })();
+{% if not admin|default(false) %}
+  /* Turbo change de page sans recharger : chaque navigation suivante est comptée ici (la première l'est ci-dessus). */
+  (function() {
+    var previous = location.href;
+    document.addEventListener('turbo:load', function() {
+      if (location.href === previous) { return; }
+      _paq.push(['setReferrerUrl', previous]);
+      previous = location.href;
+      _paq.push(['setCustomUrl', previous]);
+      _paq.push(['setDocumentTitle', document.title]);
+      _paq.push(['trackPageView']);
+      _paq.push(['enableLinkTracking']);
+    });
+  })();
+{% endif %}
+</script>
+<!-- End Matomo Code -->
+{% endif %}

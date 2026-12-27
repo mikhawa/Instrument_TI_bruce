@@ -1,0 +1,7 @@
+{# Surcharge minimale du gabarit d'EasyAdmin : ajoute le suivi Matomo à toutes les pages du back-office. #}
+{% extends '@!EasyAdmin/layout.html.twig' %}
+
+{% block configured_head_contents %}
+    {{ parent() }}
+    {{ include('_partials/matomo.html.twig', {admin: true}) }}
+{% endblock %}
