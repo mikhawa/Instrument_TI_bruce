@@ -1,0 +1,224 @@
+# Stack de PRÉPRODUCTION pour Dokploy : https://bruce.cf2m.tech
+# Dans Dokploy : service « Compose » (type docker-compose), Compose Path = ./dokploy/compose.yaml
+# Procédure complète : docs/devops/dokploy-preprod.md
+#
+# Différences avec compose.prod.yaml (VPS nu) :
+# - pas de Caddy : le Traefik de Dokploy occupe déjà 80/443 et gère le certificat ; le domaine se déclare dans
+#   l'interface de Dokploy (service bruce-web, port 80), qui ajoute elle-même les labels et le réseau dokploy-network ;
+# - fichier dans un SOUS-DOSSIER, à ne pas déplacer à la racine : Dokploy écrit ses variables (secrets compris) dans un
+#   .env à côté de ce fichier. À la racine, il écraserait le .env de Symfony et finirait copié dans les images.
+#   Le dossier dokploy/ est exclu des images (.dockerignore) ;
+# - noms propres à ce projet (bruce-web, bruce-php) : dokploy-network est partagé avec les autres applications du serveur,
+#   un nom courant comme « php » pourrait y désigner le conteneur d'un autre projet ;
+# - migrations jouées à chaque déploiement par le service ponctuel « migrate ».
+
+x-php-env: &php-env
+  APP_ENV: prod
+  APP_DEBUG: "0"
+  APP_SECRET: ${APP_SECRET:?APP_SECRET manquant dans les variables Dokploy}
+  DATABASE_URL: "mysql://app:${MARIADB_PASSWORD:?MARIADB_PASSWORD manquant dans les variables Dokploy}@database:3306/app?serverVersion=11.4.0-MariaDB&charset=utf8mb4"
+  MESSENGER_TRANSPORT_DSN: "doctrine://default?auto_setup=0"
+  # Mailpit privé : les emails de préproduction ne quittent jamais le serveur
+  MAILER_DSN: "smtp://mailer:1025"
+  DEFAULT_URI: "https://bruce.cf2m.tech"
+  # Expression régulière ($$ = $ littéral pour Compose)
+  TRUSTED_HOSTS: '^bruce\.cf2m\.tech$$'
+  # Traefik joint nginx par un réseau Docker privé
+  TRUSTED_PROXIES: private_ranges
+  APP_FAKE_PAYMENT_ENABLED: ${APP_FAKE_PAYMENT_ENABLED:-1}
+  APP_PAYMENT_GATEWAY: ${APP_PAYMENT_GATEWAY:-fake}
+  # Clés Stripe de TEST seulement (les valeurs « FAUX » sont refusées par l'application)
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_FAUX_non_configure}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_FAUX_non_configure}
+  APP_STRIPE_INSTANCE: ${APP_STRIPE_INSTANCE:-bruce-cf2m-preprod}
+  ORDER_PAYMENT_TTL: ${ORDER_PAYMENT_TTL:-PT24H}
+
+x-php-build: &php-build
+  context: ..
+  dockerfile: docker/Dockerfile.prod
+  target: php
+
+# Serveur partagé : journaux et ressources bornés, pour ne pas gêner les autres projets
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  bruce-web:
+    mem_limit: 128m
+    cpus: "0.5"
+    pids_limit: 100
+    logging: *logging
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.prod
+      target: nginx-dokploy
+    # Aucun port publié : Traefik passe par dokploy-network (ajouté par Dokploy avec le domaine)
+    networks: [back]
+    volumes:
+      - uploads:/var/www/html/public/uploads:ro
+      - media:/var/www/html/public/media:ro
+    depends_on:
+      php:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 15s
+      # Traefik n'envoie rien à un conteneur pas encore « healthy » : sonde rapprochée au démarrage (404 plus courte)
+      start_period: 30s
+      start_interval: 2s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  php:
+    mem_limit: 1g
+    cpus: "1.0"
+    pids_limit: 100
+    logging: *logging
+    build: *php-build
+    image: bruce-cf2m-preprod-php
+    networks:
+      back:
+        aliases: [bruce-php]
+    environment: *php-env
+    volumes:
+      - uploads:/var/www/html/public/uploads
+      - media:/var/www/html/public/media
+      # Journal d'audit du back-office (admin_prod.log) : conservé d'un déploiement à l'autre
+      - logs:/var/www/html/var/log
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      database:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Service ponctuel : applique les migrations puis s'arrête (état « Exited (0) » normal).
+  # S'il échoue, le déploiement échoue et php / worker ne démarrent pas sur un schéma incomplet.
+  migrate:
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 100
+    logging: *logging
+    build: *php-build
+    image: bruce-cf2m-preprod-php
+    networks: [back]
+    command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+    environment: *php-env
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: "no"
+
+  # Emails asynchrones, webhooks Stripe et tâches planifiées. UN SEUL réplica (voir compose.prod.yaml).
+  worker:
+    mem_limit: 512m
+    cpus: "0.5"
+    pids_limit: 100
+    logging: *logging
+    build: *php-build
+    image: bruce-cf2m-preprod-php
+    networks: [back]
+    command: ["php", "bin/console", "messenger:consume", "async", "stripe_webhooks", "scheduler_default", "--time-limit=3600", "--memory-limit=128M", "-vv"]
+    environment: *php-env
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/www/html/var:uid=33,gid=33,mode=0755
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # S'arrête volontairement après 1 h (fuites mémoire) : Docker le relance
+    restart: always
+
+  database:
+    mem_limit: 768m
+    cpus: "1.0"
+    pids_limit: 300
+    logging: *logging
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: app
+      MARIADB_USER: app
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?MARIADB_PASSWORD manquant dans les variables Dokploy}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD manquant dans les variables Dokploy}
+      MARIADB_ROOT_HOST: localhost
+    networks: [back]
+    volumes:
+      - database_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # Interface web sur le 127.0.0.1 du serveur seulement (tunnel SSH). Port 18025 : 8025 peut déjà servir à un autre projet.
+  mailer:
+    mem_limit: 128m
+    cpus: "0.5"
+    pids_limit: 100
+    logging: *logging
+    image: axllent/mailpit:v1.34.1
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "500"
+    networks: [back]
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-18025}:8025"
+    volumes:
+      - mailpit_data:/data
+    restart: unless-stopped
+
+  # Données de démo : JAMAIS démarré par Dokploy (profil), à lancer à la main par « run --rm » (VIDE la base).
+  # DEMO_PASSWORD n'est pas bloquant ici (Compose interpole aussi les profils inactifs) : avec DEMO_STRICT=1, les fixtures
+  # refusent elles-mêmes un mot de passe absent, trop court ou égal à « password ».
+  demo:
+    mem_limit: 1g
+    cpus: "1.0"
+    pids_limit: 100
+    logging: *logging
+    profiles: ["demo"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.prod
+      target: demo
+    image: bruce-cf2m-preprod-demo
+    networks: [back]
+    command: ["php", "-r", "fwrite(STDERR, \"Usage : run --rm demo php bin/console doctrine:fixtures:load -n\\n\"); exit(1);"]
+    environment:
+      <<: *php-env
+      APP_ENV: dev
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      DEMO_STRICT: "1"
+    volumes:
+      - uploads:/var/www/html/public/uploads
+      - media:/var/www/html/public/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+networks:
+  back:
+
+volumes:
+  database_data:
+  uploads:
+  media:
+  logs:
+  mailpit_data:

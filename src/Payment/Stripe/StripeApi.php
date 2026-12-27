@@ -24,7 +24,7 @@ interface StripeApi
     /**
      * Rembourse intégralement l'intention de paiement et renvoie le remboursement avec son statut RÉEL : `pending` ou
      * `requires_action` ne sont pas des succès (seul `succeeded` l'est). Clé d'idempotence `refund-{payment_intent}`,
-     * paramètres toujours identiques ; un remboursement existant non échoué (« déjà remboursé ») est renvoyé tel quel.
+     * suivie de `-{n}` après n remboursements échoués ou annulés (sinon Stripe rejouerait l'ancienne réponse) ; paramètres toujours identiques ; un remboursement existant non échoué (« déjà remboursé ») est renvoyé tel quel.
      *
      * @throws StripeApiException
      * @throws StripeConfigurationException

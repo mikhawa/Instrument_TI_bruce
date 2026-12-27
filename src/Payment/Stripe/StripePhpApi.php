@@ -105,7 +105,8 @@ final class StripePhpApi implements StripeApi
 
         // Un remboursement déjà créé (réponse perdue, erreur 500 mémorisée par la clé d'idempotence) vaut succès.
         try {
-            $existing = $this->findExistingRefund($client, $paymentIntentId, true);
+            $refunds = $this->listRefunds($client, $paymentIntentId);
+            $existing = $this->findExistingRefund($client, $paymentIntentId, $refunds, true);
         } catch (ApiErrorException $e) {
             throw $this->wrap($e);
         }
@@ -113,10 +114,16 @@ final class StripePhpApi implements StripeApi
             return $existing;
         }
 
+        // Stripe rejoue la réponse mémorisée pour une clé déjà vue : après un remboursement échoué ou annulé, la même clé
+        // renverrait l'ancien remboursement. Le nombre d'échecs lu chez Stripe donne une clé neuve, identique pour deux
+        // appels concurrents (toujours un seul remboursement par tentative).
+        $failures = \count(array_filter($refunds, static fn (array $r): bool => $r['status']->isFailure()));
+        $idempotencyKey = 'refund-'.$paymentIntentId.(0 === $failures ? '' : '-'.$failures);
+
         try {
             $refund = $client->refunds->create(
                 ['payment_intent' => $paymentIntentId, 'metadata' => ['order_id' => $orderId]],
-                ['idempotency_key' => 'refund-'.$paymentIntentId],
+                ['idempotency_key' => $idempotencyKey],
             );
 
             return new StripeRefund((string) $refund->id, RefundStatus::fromProvider((string) $refund->status));
@@ -128,7 +135,7 @@ final class StripePhpApi implements StripeApi
 
         // « Déjà remboursé » : succès, on renvoie le remboursement existant (le plus élevé non échoué).
         try {
-            $existing = $this->findExistingRefund($client, $paymentIntentId, false);
+            $existing = $this->findExistingRefund($client, $paymentIntentId, $this->listRefunds($client, $paymentIntentId), false);
         } catch (ApiErrorException $e) {
             throw $this->wrap($e);
         }
@@ -182,15 +189,16 @@ final class StripePhpApi implements StripeApi
      * Remboursement existant à réutiliser (état agrégé de TOUS les remboursements, voir `StripeRefundAggregator`),
      * ou null s'il faut en créer un.
      *
-     * @param bool $requireCoverage exiger que les remboursements non échoués couvrent le montant encaissé (lu chez
-     *                              Stripe) ; sans elle (Stripe a répondu « déjà remboursé »), la couverture est tenue
-     *                              pour acquise : succès seulement si aucun remboursement n'est encore en cours
+     * @param list<array{id: string, status: RefundStatus, amount: int}> $refunds
+     * @param bool                                                       $requireCoverage exiger que les remboursements non échoués couvrent le montant encaissé (lu chez
+     *                                                                                    Stripe) ; sans elle (Stripe a répondu « déjà remboursé »), la couverture est tenue
+     *                                                                                    pour acquise : succès seulement si aucun remboursement n'est encore en cours
      *
      * @throws ApiErrorException
      */
-    private function findExistingRefund(StripeClient $client, string $paymentIntentId, bool $requireCoverage): ?StripeRefund
+    private function findExistingRefund(StripeClient $client, string $paymentIntentId, array $refunds, bool $requireCoverage): ?StripeRefund
     {
-        $alive = array_values(array_filter($this->listRefunds($client, $paymentIntentId), static fn (array $r): bool => !$r['status']->isFailure()));
+        $alive = array_values(array_filter($refunds, static fn (array $r): bool => !$r['status']->isFailure()));
         if ([] === $alive) {
             return null;
         }

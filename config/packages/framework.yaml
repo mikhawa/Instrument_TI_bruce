@@ -28,6 +28,10 @@ when@prod:
             - '%env(TRUSTED_HOSTS)%'
         session:
             # Cookie de session émis uniquement en HTTPS, jamais lisible par JavaScript
+            # Préfixe __Host- : le navigateur refuse ce cookie s'il vient d'un autre sous-domaine (domaine cf2m.tech partagé).
+            # Exige Secure, le chemin « / » et aucun cookie_domain.
+            name: __Host-instruments_session
+            cookie_path: /
             cookie_secure: true
             cookie_httponly: true
             cookie_samesite: lax

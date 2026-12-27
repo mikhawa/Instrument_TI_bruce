@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Images de PRODUCTION / préproduction. Contexte de build = racine du dépôt (voir .dockerignore) :
 #   docker compose -f compose.prod.yaml --env-file .env.prod.local build
-# Cibles : `php` (php-fpm + worker), `nginx` (statique + proxy FastCGI), `demo` (fixtures de démo, dépendances de dev).
+# Cibles : `php` (php-fpm + worker), `nginx` (statique + proxy FastCGI), `nginx-dokploy` (idem, derrière Traefik), `demo` (fixtures de démo, dépendances de dev).
 # Pas de Node.js : les assets passent par AssetMapper (asset-map:compile).
 
 # --- Base commune : PHP 8.5-fpm + mêmes extensions que l'image de dev (docker/php/Dockerfile) -----------------
@@ -61,6 +61,7 @@ COPY --from=build /var/www/html/composer.json /var/www/html/importmap.php /var/w
 # www-data (cache, journaux, uploads et miniatures ; volumes nommés en prod, un volume neuf hérite de ce propriétaire).
 RUN chown root:root /var/www/html \
     && chmod 755 /var/www/html \
+    && mkdir -p var/log \
     && chown -R www-data:www-data var \
     && chown www-data:www-data public/uploads public/uploads/products public/uploads/orders public/media
 USER www-data
@@ -70,6 +71,19 @@ EXPOSE 9000
 FROM nginx:1.27-alpine AS nginx
 COPY docker/nginx/prod.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /var/www/html/public /var/www/html/public
+
+# --- Variante pour Dokploy (dokploy/compose.yaml) : Traefik remplace Caddy ------------------------------------
+# - amont PHP au nom propre au projet (« php » pourrait désigner un autre projet sur le réseau partagé dokploy-network) ;
+# - HSTS envoyé par nginx, car Caddy n'est plus là pour le faire (ignoré par les navigateurs en HTTP) ;
+# - X-Robots-Tag : boutique factice, à ne pas indexer.
+# Les grep font échouer la construction si prod.conf change et que les remplacements ne s'appliquent plus.
+FROM nginx AS nginx-dokploy
+RUN f=/etc/nginx/conf.d/default.conf \
+    && sed -i -e 's/fastcgi_pass php:9000;/fastcgi_pass bruce-php:9000;/' \
+        -e 's/^    server_name _;$/&\n    add_header Strict-Transport-Security "max-age=31536000" always;\n    add_header X-Robots-Tag "noindex, nofollow" always;/' "$f" \
+    && grep -q 'fastcgi_pass bruce-php:9000;' "$f" \
+    && grep -q 'Strict-Transport-Security' "$f" \
+    && grep -q 'X-Robots-Tag' "$f"
 
 # --- Outil de démonstration : fixtures Foundry (dépendances de dev), à lancer ponctuellement ------------------
 # Jamais déployé en service permanent (profil `demo` de compose.prod.yaml).

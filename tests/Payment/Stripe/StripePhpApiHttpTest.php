@@ -176,6 +176,20 @@ final class StripePhpApiHttpTest extends TestCase
         self::assertSame('post', $this->appels[2]['method']);
     }
 
+    public function testApresDesRemboursementsEchouesLaCleDIdempotenceChange(): void
+    {
+        $api = $this->api();
+        $this->reponses[] = $this->liste([
+            ['id' => 're_echoue', 'object' => 'refund', 'status' => 'failed', 'amount' => 3998],
+            ['id' => 're_annule', 'object' => 'refund', 'status' => 'canceled', 'amount' => 3998],
+        ]);
+        $this->reponses[] = [(string) json_encode(['id' => 're_nouveau', 'object' => 'refund', 'status' => 'pending']), 200];
+
+        self::assertSame('re_nouveau', $api->refundPaymentIntent('pi_test_relance', 'order')->id);
+        self::assertSame('post', $this->appels[1]['method']);
+        self::assertTrue($this->enteteContient('Idempotency-Key: refund-pi_test_relance-2', 1), 'Avec l\'ancienne clé, Stripe rejouerait la réponse du remboursement échoué.');
+    }
+
     public function testUnEvenementDeWebhookSansObjetDeDonneesEstUneSignatureInvalide(): void
     {
         $secret = 'whsec_cle_de_test_locale_sans_valeur';

@@ -1,5 +1,7 @@
 # Déploiement en préproduction (VPS, Docker Compose)
 
+> Serveur géré par **Dokploy** (cas de `bruce.cf2m.tech`) : suivre [`dokploy-preprod.md`](dokploy-preprod.md), pas cette page.
+
 > Procédure **préparée mais non exécutée** (étape 13 de `PLAN.md`) : aucun VPS n'existe encore. Les fichiers (`compose.prod.yaml`, `compose.demo.yaml`, `docker/Dockerfile.prod`, `docker/caddy/`, `docker/nginx/prod.conf`, `docker/php/prod*.{ini,conf}`, `.env.prod.example`) sont prêts ; les commandes ci-dessous sont lancées **par l'utilisateur sur le serveur**. Voir aussi [`docker-setup.md`](docker-setup.md) (dev) et [`github-actions.md`](github-actions.md) (CI).
 
 **Prérequis de gouvernance** : ne déployer qu'après un passage de l'agent `auditeur-securite` sur la version à déployer (CLAUDE.md §4.5).
